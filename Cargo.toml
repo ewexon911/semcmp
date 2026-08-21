@@ -1,0 +1,13 @@
+[package]
+name = "semcmp"
+version = "0.1.0"
+edition = "2021"
+authors = ["Hannah Ellis"]
+license = "MIT"
+description = "Compare semantic versions and print the greater one."
+
+[[bin]]
+name = "semcmp"
+path = "src/main.rs"
+
+[dependencies]
