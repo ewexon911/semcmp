@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt;
 
@@ -171,5 +172,112 @@ impl fmt::Display for Version {
         }
 
         Ok(())
+    }
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.major
+            .cmp(&other.major)
+            .then_with(|| self.minor.cmp(&other.minor))
+            .then_with(|| self.patch.cmp(&other.patch))
+            .then_with(|| compare_prerelease(&self.pre, &other.pre))
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+fn compare_prerelease(left: &[Identifier], right: &[Identifier]) -> Ordering {
+    match (left.is_empty(), right.is_empty()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => {
+            for (left_identifier, right_identifier) in left.iter().zip(right.iter()) {
+                let order = compare_identifier(left_identifier, right_identifier);
+
+                if order != Ordering::Equal {
+                    return order;
+                }
+            }
+
+            left.len().cmp(&right.len())
+        }
+    }
+}
+
+fn compare_identifier(left: &Identifier, right: &Identifier) -> Ordering {
+    match (left, right) {
+        (Identifier::Numeric(left), Identifier::Numeric(right)) => left.cmp(right),
+        (Identifier::Numeric(_), Identifier::Alpha(_)) => Ordering::Less,
+        (Identifier::Alpha(_), Identifier::Numeric(_)) => Ordering::Greater,
+        (Identifier::Alpha(left), Identifier::Alpha(right)) => left.cmp(right),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn version(text: &str) -> Version {
+        Version::parse(text).expect("valid version")
+    }
+
+    #[test]
+    fn orders_core_numbers_numerically() {
+        assert!(version("1.10.0") > version("1.2.3"));
+        assert!(version("2.0.0") > version("1.99.99"));
+        assert!(version("0.0.2") > version("0.0.1"));
+    }
+
+    #[test]
+    fn release_outranks_prerelease() {
+        assert!(version("1.0.0") > version("1.0.0-rc.1"));
+        assert!(version("1.0.0-alpha") < version("1.0.0"));
+    }
+
+    #[test]
+    fn numeric_prerelease_identifiers_sort_numerically() {
+        assert!(version("1.0.0-alpha.10") > version("1.0.0-alpha.2"));
+        assert!(version("1.0.0-2") < version("1.0.0-10"));
+    }
+
+    #[test]
+    fn numeric_identifiers_rank_before_alphanumeric() {
+        assert!(version("1.0.0-1") < version("1.0.0-alpha"));
+        assert!(version("1.0.0-alpha") > version("1.0.0-1"));
+    }
+
+    #[test]
+    fn shorter_prerelease_loses_when_prefix_matches() {
+        assert!(version("1.0.0-alpha") < version("1.0.0-alpha.1"));
+        assert!(version("1.0.0-alpha.1") > version("1.0.0-alpha"));
+    }
+
+    #[test]
+    fn build_metadata_does_not_affect_precedence() {
+        assert_eq!(version("1.2.3+001"), version("1.2.3+999"));
+        assert_eq!(version("1.2.3-alpha+one"), version("1.2.3-alpha+two"));
+    }
+
+    #[test]
+    fn rejects_malformed_versions() {
+        assert!(Version::parse("").is_err());
+        assert!(Version::parse("1.2").is_err());
+        assert!(Version::parse("1.2.3.4").is_err());
+        assert!(Version::parse("01.2.3").is_err());
+        assert!(Version::parse("1.2.3-01").is_err());
+        assert!(Version::parse("1.2.3-").is_err());
+        assert!(Version::parse("1.2.3+").is_err());
+    }
+
+    #[test]
+    fn displays_original_prerelease_shape() {
+        assert_eq!(version("1.2.3-alpha.4").to_string(), "1.2.3-alpha.4");
+        assert_eq!(version("1.2.3+build.9").to_string(), "1.2.3");
     }
 }
